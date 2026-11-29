@@ -1,5 +1,5 @@
 {
-  "trained_utc": "2026-10-16T13:36:34.663449+00:00",
+  "trained_utc": "2026-11-19T06:22:15.343557+00:00",
   "task": "vt_campaign_success",
   "target": "success",
   "features": [
@@ -13,6 +13,7 @@
     "currency"
   ],
   "source_domain_only": true,
+  "cleaned_inputs": true,
   "notes": [
     "Predicts Kickstarter funding success, NOT PREORA MOQ success.",
     "Snapshots at day 7/14/21 use historical observations strictly before forecast time.",
@@ -78,5 +79,5 @@
     }
   },
   "test_beats_baseline": true,
-  "artifact_sha256": "6c99ae15f9e625a50c684cedf886267f240b42d9a90914dad159303f9ebf5387"
+  "artifact_sha256": "16d0b05391a385b4e0eebfd1e6828db8989be2ba6a7b4e55db335244b09629dd"
 }

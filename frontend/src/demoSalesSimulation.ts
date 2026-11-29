@@ -5,8 +5,8 @@ const day = (value: number) => new Date(value).toISOString().slice(0, 10);
 function hash(text: string) { let n = 2166136261; for (const c of text) n = Math.imul(n ^ c.charCodeAt(0), 16777619); return n >>> 0; }
 export type SalesSimulation = { anchorDate: string; lastDate: string; dailyRate: number; closedByClock?: boolean; clockRefunds?: { id: string; orderStatus: StoreOrder['orderStatus']; paymentStatus: StoreOrder['paymentStatus'] }[] };
 
-/** Synthetic, complete daily history. Allocation preserves the exact supplied total. */
-export function seedDailyHistory(id: string, start: string, through: string, total: number) {
+/** Synthetic daily history with a configurable minimum; allocation preserves its total. */
+export function seedDailyHistory(id: string, start: string, through: string, total: number, minimumPerDay = 1) {
   if (!start || !through || start > through || total <= 0) return [];
   const count = Math.floor((time(through) - time(start)) / DAY) + 1;
   const weights = Array.from({ length: count }, (_, i) => {
@@ -14,13 +14,13 @@ export function seedDailyHistory(id: string, start: string, through: string, tot
     return (0.65 + (hash(`${id}:${date}`) % 1000) / 1000) * (i < 2 ? 1.35 : 1) * ([0, 6].includes(weekday) ? 1.15 : 1) * (0.9 + i / Math.max(1, count) * 0.3);
   });
   const sum = weights.reduce((a,b) => a+b,0);
-  const quotas = weights.map(value => value / sum * total), quantities = quotas.map(Math.floor);
+  const minimum = total >= minimumPerDay * count ? minimumPerDay : 0;
+  const distributable = total - minimum * count;
+  const quotas = weights.map(value => value / sum * distributable);
+  const quantities = quotas.map(value => Math.floor(value) + minimum);
   const remainder = total - quantities.reduce((a,b) => a+b,0);
-  const ranking = quotas.map((value,index) => ({ index, fraction: value - quantities[index] })).sort((a,b) => b.fraction - a.fraction || a.index-b.index);
+  const ranking = quotas.map((value,index) => ({ index, fraction: value - Math.floor(value) })).sort((a,b) => b.fraction - a.fraction || a.index-b.index);
   for (const item of ranking.slice(0,remainder)) quantities[item.index]++;
-  if (quantities[0]===0) {
-    const donor=quantities.findIndex(value=>value>0);quantities[donor]--;quantities[0]++;
-  }
   return quantities.map((quantity,index) => ({date:day(time(start)+index*DAY),quantity}));
 }
 

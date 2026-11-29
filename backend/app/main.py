@@ -40,3 +40,5 @@ from app.api.v1.routes.account import router as account_router
 app.include_router(account_router,prefix='/api')
 from app.api.v1.routes.partner_verification import router as partner_verification_router
 app.include_router(partner_verification_router,prefix='/api')
+from app.api.v1.routes.policies import router as policies_router
+app.include_router(policies_router,prefix='/api')

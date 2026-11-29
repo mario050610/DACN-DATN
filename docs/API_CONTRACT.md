@@ -96,3 +96,26 @@ Data persists in account SQLite. Campaign and manufacturing workflow now uses th
 - `GET /api/lifecycle/alerts`: seller/partner/admin actionable MOQ, cancellation, overdue production and capacity warnings.
 
 Storage: `lifecycle_state` and `lifecycle_items` in account SQLite. Checkout and canonical order/campaign updates share the same transaction. Model/job artifacts remain in training job storage. Payment sandbox does not move real funds; shipping events are manual/customer-confirmed. [Full workflow and limits](VONG_DOI_SAN_PHAM.md).
+
+## Versioned policies and suggestions — 28/11/2026
+
+- Public `GET /api/policies`: published, non-deleted policy content only.
+- Admin `GET /api/policies?manage=true`: includes drafts and soft-deleted records.
+- Admin `POST /api/policies`: title (3–180), summary (3–500), plain-text body (20–30000),
+  category, status (`draft|published`). Server assigns ID, version and timestamps.
+- Admin `PUT /api/policies/{id}`: same content plus `expectedVersion`; stale/deleted returns 409.
+- Admin `DELETE /api/policies/{id}`: JSON `{expectedVersion}`; soft delete, preserve suggestions/history.
+- Admin `GET /api/policies/{id}/history`: complete version snapshots and actor/timestamp audit.
+- Authenticated `GET /api/policies/{id}/suggestions?page=1&pageSize=10` (max 30):
+  customer/seller only see their own contributions; admin sees all. No email, address or author ID.
+- Customer/seller `POST /api/policies/{id}/suggestions`: `{policyVersion, kind, content}`;
+  content 10–3000, kind `suggestion|question`; server assigns author, policy/version and timestamps.
+  No posting to drafts/deleted policies or an outdated version.
+- Admin `PUT /api/policies/{id}/suggestions/{suggestionId}`: `{status,reply}`;
+  status `reviewing|resolved|rejected`; reply required. Enforces matching policy ID.
+- All mutations use the existing authenticated session and origin guard. SQLite tables
+  `policies`, `policy_revisions`, `policy_suggestions` are created additively. Deleted seed
+  policies are not recreated. Plain text is escaped by React, not interpreted as HTML.
+
+This edits policy content, not executable checkout/refund conditions or historical consent records.
+See [report screenshots and evidence](CHUP_HINH_CHUONG_6.md) for the UI and read-only SQL evidence helper.

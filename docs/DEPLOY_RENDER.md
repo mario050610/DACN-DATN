@@ -39,8 +39,9 @@ Nếu gắn domain riêng, đặt `PUBLIC_ORIGIN=https://ten-mien-cua-ban` và r
 - Worker AI dùng Python virtualenv trong image, chạy dưới tiến trình con như luồng local.
 - Một API worker, một instance; giữ cơ chế khóa job và revision của SQLite hiện tại.
 - Health check: `/api/health`; Render tự cấp HTTPS và biến `PORT`.
-- `autoDeployTrigger: off`: cập nhật GitHub chưa tự triển khai lại; chọn Manual Deploy
-  trong dashboard khi cần xuất bản phiên bản mới.
+- `autoDeployTrigger: commit`: Render tự triển khai khi có commit mới trên nhánh liên kết
+  `main`. Cấu hình được bật khi cập nhật web theo bản local ngày 29/11/2026.
+  Nếu Blueprint đã tắt Auto Sync, cần Manual Sync để áp dụng cấu hình trước.
 
 ## Vị trí dữ liệu
 

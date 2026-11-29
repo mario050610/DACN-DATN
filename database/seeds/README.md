@@ -2,7 +2,7 @@
 
 Bộ mẫu hoàn toàn mô phỏng, không dùng làm bằng chứng hiệu quả AI hoặc giao dịch thật.
 
-## Thành phần (sampleRevision 9)
+## Thành phần (sampleRevision 13)
 
 - 114 tài khoản/hồ sơ; 310 sản phẩm và 310 chiến dịch, trong đó 300 đang hoạt động ở thời điểm export.
 - Lịch sử theo ngày đầy đủ trong khoảng đã chạy, số lượng khác nhau theo campaign/ngày. Tổng lịch sử khớp currentOrders và tổng đơn.
@@ -10,6 +10,9 @@ Bộ mẫu hoàn toàn mô phỏng, không dùng làm bằng chứng hiệu qu�
 - `sample_data.json`: ảnh chụp fixture frontend; `001_sample_data.sql`: cùng dữ liệu cho database demo PostgreSQL; `sample_id_map.json`: ánh xạ UUID.
 - Đơn theo lô tối đa 99 sản phẩm để không làm đầy lưu trữ prototype; customer-demo vẫn có 5 đơn của 5 sản phẩm khác nhau.
 - Các chiến dịch mẫu có thể tự tăng theo ngày ở trình duyệt. Backend catalogue/SQL là ảnh chụp export, không tự chạy đồng hồ mô phỏng trên server.
+- 300 chiến dịch đang hoạt động cùng kết thúc ngày 30/06/2027.
+- Lịch sử mô phỏng của 300 chiến dịch có ít nhất 10 sản phẩm đặt mỗi ngày từ ngày bắt đầu đến ngày export.
+- Backend SQLite tự nâng fixture khi `sampleRevision` thay đổi; chiến dịch, sản phẩm và đơn hàng người dùng được giữ lại.
 - SQL dùng cho môi trường demo trống; đây không phải migration cập nhật database đã nạp phiên bản cũ. Không tự xóa hoặc ghi đè dữ liệu đã có.
 
 Các số lượng này hoàn toàn mô phỏng, không phải hành vi thị trường thật hay nhãn PREORA dùng để chứng minh chất lượng AI. Chi tiết [cơ chế mô phỏng](../../docs/MO_PHONG_DON_HANG.md).
@@ -28,7 +31,7 @@ Chạy `START_PREORA.bat` trên Windows hoặc frontend bằng npm trong môi tr
 | partner@preora.demo | Đối tác |
 
 Các hồ sơ seller khác chỉ để có đủ quan hệ dữ liệu, không được thêm vào cơ chế đăng nhập frontend hardcode.
-Khi mở phiên bản mới, fixture được nâng lên revision 9; giữ ID sản phẩm/campaign, sản phẩm/campaign tự tạo và các đơn người dùng. Đơn mẫu cũ được thay bằng lịch sử mẫu mới. Không cần Reset demo; thao tác Reset vẫn xóa thay đổi prototype của trình duyệt đó. Giữ cùng địa chỉ `localhost:5173` khi chuyển vai trò; `127.0.0.1` có vùng lưu trữ riêng.
+Khi mở phiên bản mới, fixture được nâng lên revision 13; giữ ID sản phẩm/campaign, sản phẩm/campaign tự tạo và các đơn người dùng. Đơn mẫu cũ được thay bằng lịch sử mẫu mới. Không cần Reset demo; thao tác Reset vẫn xóa thay đổi prototype của trình duyệt đó. Giữ cùng địa chỉ `localhost:5173` khi chuyển vai trò; `127.0.0.1` có vùng lưu trữ riêng.
 
 ## Nạp PostgreSQL trên Windows
 
@@ -46,7 +49,7 @@ Trong WSL có thể gọi launcher Windows từ thư mục repo:
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File 'D:\PREORA-Monorepo-Starter\PREORA\scripts\SEED_DATABASE.ps1'
 ```
 
-Seed chạy trong transaction có advisory lock. Lần nạp thành công ghi marker `sample_seed_v7` vào notifications; chạy lại sẽ bỏ qua toàn bộ seed và giữ các thay đổi. Nếu có email/UUID trùng trước lần seed đầu tiên, seed sẽ báo lỗi và rollback thay vì ghi đè dữ liệu. Không xóa marker để cố seed lại trên database đang sử dụng.
+Seed chạy trong transaction có advisory lock. Lần nạp thành công ghi marker `sample_seed_v13` vào notifications; chạy lại sẽ bỏ qua toàn bộ seed và giữ các thay đổi. Nếu có email/UUID trùng trước lần seed đầu tiên, seed sẽ báo lỗi và rollback thay vì ghi đè dữ liệu. Không xóa marker để cố seed lại trên database đang sử dụng.
 
 `partner` của UI ánh xạ thành `manufacturer` trong bảng users. Các cột status hiện cho phép TEXT nên seed giữ nhãn tiếng Việt của UI; backend cần chốt enum/mapping trước khi triển khai. `products` chưa có cột ảnh/trạng thái sản phẩm, campaigns chưa có mô tả/lý do từ chối: các trường này được giữ trong JSON, chưa thể lưu nguyên vẹn vào schema hiện tại. Không tự thêm cột hay thay đổi schema trong đợt này.
 

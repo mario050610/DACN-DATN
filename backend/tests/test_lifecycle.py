@@ -7,6 +7,43 @@ PNG=base64.b64encode(b'\x89PNG\r\n\x1a\nfixture').decode()
 
 def send(c,a,p,status=200):
  revision=c.get('/api/lifecycle/state').json()['revision'];r=c.post('/api/lifecycle/commands',json={'action':a,'payload':p,'revision':revision});assert r.status_code==status,r.text;return r.json()
+
+def test_sample_revision_restores_active_campaigns_and_preserves_live_records(client):
+ with database() as db:
+  state,_=core.load(db)
+  missing_campaigns={'CD-LIVE-298','CD-LIVE-299','CD-LIVE-300'}
+  state['sampleRevision']=12
+  state['campaigns']=[c for c in state['campaigns'] if c['id'] not in missing_campaigns]
+  state['products']=state['products'][:-5]
+  for campaign in state['campaigns']:
+   if campaign.get('dataOrigin')=='demo' and campaign['status']=='Đang hoạt động':
+    campaign.update(status='Không đạt MOQ',endDate='2026-10-31')
+  state['products'].append({'id':999999,'sellerId':'seller-aurora','name':'Sản phẩm người dùng','category':'Integration','price':100000,'image':'/products/preora-1.jpg','description':'Sản phẩm tự tạo','manufacturingDays':5,'status':'Đang bán'})
+  state['campaigns'].append({'id':'CD-USER-MIGRATION','productId':999999,'sellerId':'seller-aurora','name':'Chiến dịch người dùng','description':'Giữ nguyên','price':100000,'moq':1,'target':10,'currentOrders':0,'startDate':str(date.today()),'endDate':str(date.today()+timedelta(days=30)),'status':'Bản nháp','dataOrigin':'live','dailyObservations':[]})
+  campaign=next(c for c in state['campaigns'] if c['id']=='CD-2408')
+  quantity=2
+  order={'id':'PR-USER-MIGRATION','customerId':'customer-demo','sellerId':campaign['sellerId'],'campaignId':campaign['id'],'productId':campaign['productId'],'quantity':quantity,'unitPrice':campaign['price'],'total':quantity*campaign['price'],'variant':'Standard','createdAt':(date.today()-timedelta(days=35)).isoformat()+'T12:00:00.000Z','orderStatus':'Chờ kết quả chiến dịch','paymentStatus':'Đã thanh toán'}
+  state['orders'].append(order);state['payments'].append({'id':'PAY-USER-MIGRATION','orderId':order['id'],'amount':order['total'],'status':order['paymentStatus']})
+  core.save(db,state)
+ with database() as db:
+  migrated,revision=core.load(db)
+  assert len(migrated['campaigns'])==311
+  assert len(migrated['products'])==311
+  active=[c for c in migrated['campaigns'] if c['status']=='Đang hoạt động']
+  assert len(active)==300
+  assert all(c['endDate']=='2027-06-30' for c in active)
+  assert all(row['quantity']>=10 for c in active for row in c['dailyObservations'])
+  campaign=core.find(migrated,'campaigns','CD-2408')
+  assert sum(row['quantity'] for row in campaign['dailyObservations'])==campaign['currentOrders']
+  assert len(campaign['dailyObservations'])==(date.fromisoformat(campaign['dailyObservations'][-1]['date'])-date.fromisoformat(campaign['startDate'])).days+1
+  assert sum(o['quantity'] for o in migrated['orders'] if o['campaignId']==campaign['id'])==campaign['currentOrders']
+  assert any(c['id']=='CD-USER-MIGRATION' for c in migrated['campaigns'])
+  assert any(p['id']==999999 for p in migrated['products'])
+  assert any(o['id']=='PR-USER-MIGRATION' for o in migrated['orders'])
+  assert any(p['id']=='PAY-USER-MIGRATION' for p in migrated['payments'])
+  repeated,second_revision=core.load(db)
+  assert second_revision==revision and len(repeated['campaigns'])==311
+
 def fixture(c):
  login(c,'seller')
  with database() as db:

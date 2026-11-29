@@ -119,6 +119,7 @@ export type DemoState = {
 };
 
 const DAY = 86_400_000;
+const ACTIVE_CAMPAIGN_END_DATE = "2027-06-30";
 const isoDay = (date: Date) => date.toISOString().slice(0, 10);
 const shiftDay = (days: number) => isoDay(new Date(Date.now() + days * DAY));
 const makeId = (prefix: string) => `${prefix}-${Date.now().toString(36)}-${crypto.randomUUID().slice(0, 6)}`.toUpperCase();
@@ -172,6 +173,7 @@ const baseState: DemoState = {
   products: initialProducts,
   campaigns: campaignSeed.map((campaign, index) => ({
     ...campaign,
+    endDate: campaign.status === "Đang hoạt động" ? ACTIVE_CAMPAIGN_END_DATE : campaign.endDate,
     productId: index === 7 ? 11 : index + 1,
     sellerId: initialProducts[index === 7 ? 10 : index].sellerId,
     price: initialProducts[index === 7 ? 10 : index].price,
@@ -231,17 +233,21 @@ const initialState: DemoState = (() => {
     sample.products.push(product);
     const elapsed = 3 + index % 18;
     const quantity = Math.max((elapsed + 1) * 2, Math.round((40 + (index * 37) % 210) * (.55 + elapsed / 16)));
-    sample.campaigns.push({ id: `CD-LIVE-${String(index + 1).padStart(3, "0")}`, productId: id, sellerId: product.sellerId, name: product.name, description: product.description, status: activeStatus, startDate: shiftDay(-elapsed), endDate: shiftDay(7 + index % 35), moq: 100 + index % 5 * 50, target: 500, currentOrders: quantity, price: product.price, dailyObservations: [{ date: shiftDay(-elapsed), quantity: Math.floor(quantity / 3) }, { date: shiftDay(-1), quantity: quantity - Math.floor(quantity / 3) }] });
+    sample.campaigns.push({ id: `CD-LIVE-${String(index + 1).padStart(3, "0")}`, productId: id, sellerId: product.sellerId, name: product.name, description: product.description, status: activeStatus, startDate: shiftDay(-elapsed), endDate: ACTIVE_CAMPAIGN_END_DATE, moq: 100 + index % 5 * 50, target: 500, currentOrders: quantity, price: product.price, dailyObservations: [{ date: shiftDay(-elapsed), quantity: Math.floor(quantity / 3) }, { date: shiftDay(-1), quantity: quantity - Math.floor(quantity / 3) }] });
   }
   for (let index = 1; index <= 100; index++) sample.users.push({ id: `customer-sample-${index}`, role: "customer", name: `Khách trải nghiệm ${index}`, email: `customer.sample.${index}@preora.demo`, notificationEmail: false });
   const personalCampaigns = new Set(["CD-2408", "CD-2420", "CD-2412", "CD-2426", "CD-SAMPLE-SUCCESS"]);
   let customerIndex = 0;
-  sample.sampleRevision = 9;
+  sample.sampleRevision = 13;
   sample.salesSimulationEnabled = true;
   const anchorDate = isoDay(new Date());
   for (const campaign of sample.campaigns) {
+    if (campaign.status === "Đang hoạt động" && campaign.startDate && campaign.startDate <= anchorDate) {
+      const activeDays = Math.floor((Date.parse(`${anchorDate}T00:00:00Z`) - Date.parse(`${campaign.startDate}T00:00:00Z`)) / DAY) + 1;
+      campaign.currentOrders = Math.max(campaign.currentOrders, activeDays * 15);
+    }
     const through = campaign.endDate && campaign.endDate < anchorDate ? campaign.endDate : anchorDate;
-    if (campaign.currentOrders > 0 && campaign.startDate && campaign.startDate <= through) campaign.dailyObservations = seedDailyHistory(campaign.id, campaign.startDate, through, campaign.currentOrders);
+    if (campaign.currentOrders > 0 && campaign.startDate && campaign.startDate <= through) campaign.dailyObservations = seedDailyHistory(campaign.id, campaign.startDate, through, campaign.currentOrders, campaign.status === "Đang hoạt động" ? 10 : 1);
     if (campaign.status === 'Đang hoạt động' || campaign.status === 'Đã lên lịch') {
       const elapsed = Math.max(1, Math.floor((Date.parse(anchorDate)-Date.parse(campaign.startDate))/DAY)+1);
       campaign.salesSimulation = {anchorDate,lastDate:anchorDate,dailyRate:campaign.currentOrders ? Math.max(1,campaign.currentOrders/elapsed) : Math.max(2,Math.round(campaign.moq/30))};
@@ -317,6 +323,7 @@ function migrateState(raw: unknown): DemoState {
     const orderIds = new Set(userOrders.map((item) => item.id));
     const seedOrders = initialState.orders.filter(o=>!protectedCampaignIds.has(o.campaignId));
     const seedOrderIds = new Set(seedOrders.map(o=>o.id));
+    const rebuiltCampaignIds = new Set<string>();
     const campaigns = [...initialState.campaigns, ...(old.campaigns || []).filter(item => !fixtureIds.has(item.id))].map(campaign => {
       if(protectedCampaignIds.has(campaign.id))return (old.campaigns || []).find(c=>c.id===campaign.id) || campaign;
       if(!fixtureIds.has(campaign.id))return campaign;
@@ -324,11 +331,40 @@ function migrateState(raw: unknown): DemoState {
       const firstPurchase=purchases.reduce((first,o)=>o.createdAt.slice(0,10)<first?o.createdAt.slice(0,10):first,campaign.startDate);
       if(firstPurchase<campaign.startDate){
         const through=campaign.dailyObservations?.at(-1)?.date || campaign.salesSimulation?.anchorDate || campaign.endDate;
-        campaign={...campaign,startDate:firstPurchase,dailyObservations:seedDailyHistory(campaign.id,firstPurchase,through,campaign.currentOrders)};
+        const days=Math.floor((Date.parse(`${through}T00:00:00Z`)-Date.parse(`${firstPurchase}T00:00:00Z`))/DAY)+1;
+        const minimumPerDay=campaign.status==='Đang hoạt động'?10:1;
+        const baseOrders=campaign.status==='Đang hoạt động'?Math.max(campaign.currentOrders,days*15):campaign.currentOrders;
+        campaign={...campaign,startDate:firstPurchase,currentOrders:baseOrders,dailyObservations:seedDailyHistory(campaign.id,firstPurchase,through,baseOrders,minimumPerDay)};
+        rebuiltCampaignIds.add(campaign.id);
       }
       return addOrdersToHistory(campaign,purchases);
     });
-    return { ...initialState, ...old, sampleRevision: initialState.sampleRevision, users: [...initialState.users.map((user) => (old.users || []).find((item) => item.id === user.id) || user), ...(old.users || []).filter((item) => !sampleUsers.has(item.id))], sellers: initialState.sellers, products: [...initialState.products, ...(old.products || []).filter((item) => !sampleProducts.has(item.id))], campaigns, orders: [...userOrders, ...seedOrders], payments: [...(old.payments || []).filter((item) => orderIds.has(item.orderId)), ...initialState.payments.filter(p=>seedOrderIds.has(p.orderId))], productionRequests: [...(old.productionRequests || []).filter((item) => item.id !== "MFG-2420"), ...initialState.productionRequests] };
+    const rebuiltSeedOrders: StoreOrder[] = [];
+    for (const campaign of campaigns.filter(item=>rebuiltCampaignIds.has(item.id))) {
+      const purchases=userOrders.filter(order=>order.campaignId===campaign.id);
+      const purchasedByDate=new Map<string,number>();
+      for(const order of purchases){const date=order.createdAt.slice(0,10);purchasedByDate.set(date,(purchasedByDate.get(date)||0)+order.quantity);}
+      const template=seedOrders.find(order=>order.campaignId===campaign.id)||{
+        id:'',customerId:'customer-sample-1',sellerId:campaign.sellerId,campaignId:campaign.id,productId:campaign.productId,
+        quantity:1,unitPrice:campaign.price,total:campaign.price,variant:'Phiên bản mẫu',createdAt:'',
+        orderStatus:'Chờ kết quả chiến dịch' as const,paymentStatus:'Đã thanh toán' as const,
+      };
+      for(const observation of campaign.dailyObservations||[]){
+        let remaining=observation.quantity-(purchasedByDate.get(observation.date)||0);
+        for(let batch=0;remaining>0;batch++){
+          const quantity=Math.min(remaining,99),id=`PR-SAMPLE-${campaign.id}-MIG-${observation.date}-${batch}`;
+          rebuiltSeedOrders.push({...template,id,customerId:`customer-sample-${(rebuiltSeedOrders.length%100)+1}`,quantity,unitPrice:campaign.price,total:quantity*campaign.price,createdAt:`${observation.date}T00:00:00.000Z`});
+          remaining-=quantity;
+        }
+      }
+    }
+    const migratedSeedOrders=[...seedOrders.filter(order=>!rebuiltCampaignIds.has(order.campaignId)),...rebuiltSeedOrders];
+    const rebuiltOrderIds=new Set(seedOrders.filter(order=>rebuiltCampaignIds.has(order.campaignId)).map(order=>order.id));
+    const migratedSeedPayments=[
+      ...initialState.payments.filter(payment=>seedOrderIds.has(payment.orderId)&&!rebuiltOrderIds.has(payment.orderId)),
+      ...rebuiltSeedOrders.map(order=>({id:`PAY-${order.id}`,orderId:order.id,amount:order.total,status:order.paymentStatus})),
+    ];
+    return { ...initialState, ...old, sampleRevision: initialState.sampleRevision, users: [...initialState.users.map((user) => (old.users || []).find((item) => item.id === user.id) || user), ...(old.users || []).filter((item) => !sampleUsers.has(item.id))], sellers: initialState.sellers, products: [...initialState.products, ...(old.products || []).filter((item) => !sampleProducts.has(item.id))], campaigns, orders: [...userOrders, ...migratedSeedOrders], payments: [...(old.payments || []).filter((item) => orderIds.has(item.orderId)), ...migratedSeedPayments], productionRequests: [...(old.productionRequests || []).filter((item) => item.id !== "MFG-2420"), ...initialState.productionRequests] };
   }
 
   const seedById = new Map(initialState.campaigns.map((campaign) => [campaign.id, campaign]));

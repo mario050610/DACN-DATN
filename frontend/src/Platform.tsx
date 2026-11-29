@@ -1,4 +1,5 @@
 import AccountProfile from "./AccountProfile";
+import Policies from "./Policies";
 import FeedbackManagement from "./FeedbackManagement";
 import LifecycleWorkspace,{ProducedCatalogue} from "./LifecycleWorkspace";
 import ProductExperience from "./ProductExperience";
@@ -143,6 +144,8 @@ for(const role of ["customer","seller","admin","partner"] as Role[])navByRole[ro
 navByRole.admin.push({label:"Kiểm duyệt cộng đồng",path:"admin-community"},{label:"Góp ý sản phẩm",path:"admin-feedback"});
 navByRole.seller.push({label:"Góp ý sản phẩm",path:"seller-feedback"});
 navByRole.partner.push({label:"Xác minh đối tác",path:"partner-verification"});
+for(const role of ["customer","seller","partner"] as Role[])navByRole[role].push({label:"Chính sách & Góp ý",path:`${role}-policies`});
+navByRole.admin.push({label:"Quản lý chính sách",path:"admin-policies"});
 function Status({ children }: { children: string }) {
   const tone = children.includes("Thành công") || children.includes("Đã giao") || children.includes("Đã thanh toán") || children.includes("hoạt động")
     ? "bg-emerald-50 text-emerald-700 ring-emerald-200"
@@ -170,7 +173,7 @@ function PublicHeader(_props: { cartCount: number }) {
           <button onClick={() => go("explore")} className="hover:text-teal-700">Khám phá</button>
           <button onClick={() => go("vouchers")} className="hover:text-teal-700">Kho ưu đãi</button><a href="#produced-products" className="hover:text-teal-700">Đã sản xuất</a>
           {state.session?.role === "seller" && <button onClick={() => go("seller")} className="hover:text-teal-700">Bắt đầu bán hàng</button>}
-          <button onClick={() => go("help")} className="hover:text-teal-700">Trợ giúp</button>
+          <button onClick={() => go("help")} className="hover:text-teal-700">Trợ giúp</button><a href="#policies" className="hover:text-teal-700">Chính sách</a>
         </nav>
         <div className="flex items-center gap-2">
           <ThemeToggle />
@@ -749,6 +752,9 @@ export default function Platform({ route }: { route: string }) {
     || (role === "customer" && (route.startsWith("customer-tracking/") || route.startsWith("customer-order/")))
   ) || null;
   if (requiredRole && state.session?.role !== requiredRole) return <Unauthorized requiredRole={requiredRole} />;
+  const policyRole=(["customer","seller","admin","partner"] as Role[]).find(r=>route===`${r}-policies`);
+  if(policyRole)return <DashboardShell role={policyRole} page={route}><Policies key={state.session?.userId} manage={policyRole==='admin'}/></DashboardShell>;
+  if(['policies','terms','privacy'].includes(route))return <><PublicHeader cartCount={0}/><main className="mx-auto max-w-6xl px-5 py-8"><Policies key={route+state.session?.userId} initialId={route==='policies'?'':route}/></main></>;
   if(route.startsWith('profile/')||route.startsWith('seller-profile/')) { let uid='';try{uid=decodeURIComponent(route.split('/')[1]);}catch{} const content=<ProfilePage key={uid+state.session?.userId} uid={uid}/>;return state.session?<DashboardShell role={state.session.role} page="public-profile">{content}</DashboardShell>:<><PublicHeader cartCount={0}/><main className="mx-auto max-w-6xl p-5">{content}</main></>; }
   if(route==='produced-products')return state.session?<DashboardShell role={state.session.role} page={route}><ProducedCatalogue/></DashboardShell>:<><PublicHeader cartCount={0}/><main className="mx-auto max-w-6xl p-5"><ProducedCatalogue/></main></>;
   const lifecycleRole=(["customer","seller","admin","partner"] as Role[]).find(r=>route===`${r}-lifecycle`);

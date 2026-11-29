@@ -1,6 +1,6 @@
 ﻿import importlib
 import pytest
-from datetime import datetime as RealDatetime,timezone
+from datetime import datetime as RealDatetime,timezone,timedelta
 from fastapi.testclient import TestClient
 from app.main import app
 from app.api.v1.routes import shopping
@@ -9,10 +9,14 @@ auth=importlib.import_module('app.api.v1.routes.auth')
 @pytest.fixture
 def client(tmp_path,monkeypatch):
  monkeypatch.setenv('AUTH_DATABASE_PATH',str(tmp_path/'shopping.sqlite3'));monkeypatch.setattr(auth,'ITERATIONS',1000)
- # Catalogue fixture campaigns have fixed October dates; this suite must not expire with wall time.
+ # Select a day inside both fixture campaigns, even after the demo catalogue is refreshed.
+ fixture_day=max(RealDatetime.fromisoformat(shopping.CAMPAIGNS[cid]['startDate']) for cid in ('CD-2408','CD-LIVE-001'))+timedelta(days=1)
+ assert all(fixture_day.date().isoformat()<=shopping.CAMPAIGNS[cid]['endDate'] for cid in ('CD-2408','CD-LIVE-001'))
  class FixtureDatetime(RealDatetime):
   @classmethod
-  def now(cls,tz=None):return cls(2026,10,22,5,tzinfo=timezone.utc).astimezone(tz) if tz else cls(2026,10,22,5)
+  def now(cls,tz=None):
+   value=cls(fixture_day.year,fixture_day.month,fixture_day.day,5,tzinfo=timezone.utc)
+   return value.astimezone(tz) if tz else value.replace(tzinfo=None)
  monkeypatch.setattr(shopping,'datetime',FixtureDatetime)
  with TestClient(app) as c:
   signup(c,'first@example.test');yield c

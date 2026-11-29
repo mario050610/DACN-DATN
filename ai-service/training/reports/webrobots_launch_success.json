@@ -1,5 +1,5 @@
 {
-  "trained_utc": "2026-10-16T13:36:48.125223+00:00",
+  "trained_utc": "2026-11-19T06:22:23.098844+00:00",
   "task": "webrobots_launch_success",
   "target": "success",
   "features": [
@@ -11,6 +11,7 @@
     "country"
   ],
   "source_domain_only": true,
+  "cleaned_inputs": true,
   "notes": [
     "Retrospective launch-metadata benchmark; not a daily-history forecast or PREORA MOQ model.",
     "No pledged/backers/percent_funded/spotlight/state_changed_at input. State is label only.",
@@ -75,5 +76,5 @@
     }
   },
   "test_beats_baseline": true,
-  "artifact_sha256": "081b5563e78ad774c87ac1a5fb2b01501111f22a7bdadc5495fe8b796a79648b"
+  "artifact_sha256": "df52ddeb89ca746323a7374ca44c29c6224ad635ba54b318f1f64c72deb4be89"
 }

@@ -8,18 +8,96 @@ ROOT=Path(__file__).resolve().parents[3]
 def now():return datetime.now(timezone.utc).isoformat()
 def today():return datetime.now(timezone(timedelta(hours=7))).date().isoformat()
 def fail(message,code=409):raise HTTPException(code,message)
+def sample_state():
+ seed=json.loads((ROOT/'database/seeds/sample_data.json').read_text(encoding='utf-8'));catalogue=json.loads((ROOT/'backend/app/data/shopping_catalogue.json').read_text(encoding='utf-8'))
+ seed['products']=catalogue['products'];seed['campaigns']=catalogue['campaigns'];seed['session']=None
+ for c in seed['campaigns']:
+  c['dataOrigin']='demo'
+  if c['status'] in ('Thành công','Không đạt MOQ'):c['finalDemand']=c['currentOrders']
+ return seed
+def history_hash(value):
+ result=2166136261
+ for char in value:result=((result^ord(char))*16777619)&0xffffffff
+ return result
+def history_gap_orders(campaign,template,day,quantity):
+ orders=[]
+ for batch,offset in enumerate(range(0,quantity,99)):
+  amount=min(99,quantity-offset);order_id=f"PR-SAMPLE-{campaign['id']}-GAP-{day}-{batch}"
+  orders.append({**template,'id':order_id,'customerId':f"customer-sample-{history_hash(order_id)%100+1}",'quantity':amount,'unitPrice':campaign['price'],'total':amount*campaign['price'],'createdAt':f'{day}T00:00:00.000Z'})
+ return orders
+def migrate_sample_state(old,seed):
+ fixture_campaign_ids={c['id'] for c in seed['campaigns']}
+ fixture_product_ids={p['id'] for p in seed['products']}
+ protected_campaign_ids={r['campaignId'] for r in old.get('productionRequests',[]) if r.get('id')!='MFG-2420'}
+ preserved_orders=[o for o in old.get('orders',[]) if o.get('campaignId') in protected_campaign_ids or not o.get('id','').startswith(('PR-SAMPLE-','PR-SIM-','PR-DEMO-04128','PR-DEMO-03864'))]
+ templates={}
+ for order in seed.get('orders',[]):templates.setdefault(order['campaignId'],order)
+ extra_orders=[]
+ campaigns=[]
+ for fixture in seed['campaigns']:
+  if fixture['id'] in protected_campaign_ids:
+   campaign=next((c for c in old.get('campaigns',[]) if c['id']==fixture['id']),fixture)
+  else:
+   campaign=fixture
+   purchases=[o for o in preserved_orders if o.get('campaignId')==campaign['id']]
+   if purchases:
+    purchase_dates=[o['createdAt'][:10] for o in purchases if o.get('createdAt')]
+    if campaign['status']=='Đang hoạt động' and purchase_dates:
+     observations={row['date']:row['quantity'] for row in campaign.get('dailyObservations',[])}
+     first=min([*observations,*purchase_dates]);through=max([*observations,*purchase_dates]);purchase_totals={}
+     for order in purchases:
+      day=order.get('createdAt','')[:10]
+      if day:purchase_totals[day]=purchase_totals.get(day,0)+order['quantity']
+     template=templates.get(campaign['id'],{'customerId':'customer-sample-1','campaignId':campaign['id'],'productId':campaign['productId'],'sellerId':campaign['sellerId'],'unitPrice':campaign['price'],'variant':'Phiên bản mẫu','orderStatus':'Chờ kết quả chiến dịch','paymentStatus':'Đã thanh toán'})
+     added=0;cursor=date.fromisoformat(first);last=date.fromisoformat(through)
+     while cursor<=last:
+      day=cursor.isoformat();quantity=observations.get(day,0)
+      supplement=max(0,10-quantity) if day in observations else 10+history_hash(f"{campaign['id']}:{day}")%16
+      if supplement:
+       observations[day]=quantity+supplement;extra_orders.extend(history_gap_orders(campaign,template,day,supplement));added+=supplement
+      observations[day]+=purchase_totals.get(day,0);cursor+=timedelta(days=1)
+     campaign['startDate']=first;campaign['dailyObservations']=[{'date':day,'quantity':quantity} for day,quantity in sorted(observations.items())]
+     campaign['currentOrders']+=added+sum(purchase_totals.values())
+    else:
+     observations={row['date']:row['quantity'] for row in campaign.get('dailyObservations',[])}
+     for order in purchases:
+      day=order.get('createdAt','')[:10]
+      if day:observations[day]=observations.get(day,0)+order['quantity']
+     campaign['dailyObservations']=[{'date':day,'quantity':quantity} for day,quantity in sorted(observations.items())]
+     campaign['currentOrders']+=sum(order['quantity'] for order in purchases)
+  campaigns.append(campaign)
+ campaigns.extend(c for c in old.get('campaigns',[]) if c['id'] not in fixture_campaign_ids)
+ products=[*seed['products'],*(p for p in old.get('products',[]) if p['id'] not in fixture_product_ids)]
+ sample_users={u['id'] for u in seed['users']}
+ users=[*seed['users'],*(u for u in old.get('users',[]) if u['id'] not in sample_users)]
+ sample_sellers={v['id'] for v in seed['sellers']}
+ sellers=[*seed['sellers'],*(v for v in old.get('sellers',[]) if v['id'] not in sample_sellers)]
+ order_ids={o['id'] for o in preserved_orders}
+ payments=[p for p in old.get('payments',[]) if p.get('orderId') in order_ids]
+ payments.extend(p for p in seed.get('payments',[]) if p.get('orderId') not in order_ids)
+ payments.extend({'id':'PAY-'+o['id'],'orderId':o['id'],'amount':o['total'],'status':o['paymentStatus']} for o in extra_orders)
+ sample_requests={r['id'] for r in seed.get('productionRequests',[])}
+ production_requests=[r for r in old.get('productionRequests',[]) if r['id'] not in sample_requests]
+ production_requests.extend(seed.get('productionRequests',[]))
+ preserved_campaigns={c['id'] for c in campaigns if c['id'] not in fixture_campaign_ids or c['id'] in protected_campaign_ids}
+ migrated={**seed,**old,'sampleRevision':seed.get('sampleRevision'),'users':users,'sellers':sellers,'products':products,'campaigns':campaigns,
+  'orders':[*preserved_orders,*(o for o in seed.get('orders',[]) if o['id'] not in order_ids),*extra_orders],
+  'payments':payments,'productionRequests':production_requests,
+  'forecasts':[f for f in old.get('forecasts',[]) if f.get('campaignId') in preserved_campaigns]}
+ return migrated
 def initialize(db):
  db.execute('CREATE TABLE IF NOT EXISTS lifecycle_state(id INTEGER PRIMARY KEY,revision INTEGER NOT NULL,data TEXT NOT NULL)')
  db.execute('CREATE TABLE IF NOT EXISTS lifecycle_items(kind TEXT NOT NULL,id TEXT NOT NULL,data TEXT NOT NULL,PRIMARY KEY(kind,id))')
  db.execute('CREATE TABLE IF NOT EXISTS lifecycle_meta(key TEXT PRIMARY KEY,value TEXT NOT NULL)')
  if not db.in_transaction:db.execute('BEGIN IMMEDIATE')
- if not db.execute('SELECT 1 FROM lifecycle_state WHERE id=1').fetchone():
-  seed=json.loads((ROOT/'database/seeds/sample_data.json').read_text(encoding='utf-8'));catalogue=json.loads((ROOT/'backend/app/data/shopping_catalogue.json').read_text(encoding='utf-8'))
-  seed['products']=catalogue['products'];seed['campaigns']=catalogue['campaigns'];seed['session']=None
-  for c in seed['campaigns']:
-   c['dataOrigin']='demo'
-   if c['status'] in ('Thành công','Không đạt MOQ'):c['finalDemand']=c['currentOrders']
+ sample_revision=json.loads((ROOT/'database/seeds/sample_data.json').read_text(encoding='utf-8')).get('sampleRevision')
+ row=db.execute('SELECT * FROM lifecycle_state WHERE id=1').fetchone()
+ if not row:
+  seed=sample_state()
   db.execute('INSERT INTO lifecycle_state VALUES(1,1,?)',(json.dumps(seed,ensure_ascii=False),))
+ elif json.loads(row['data']).get('sampleRevision')!=sample_revision:
+  seed=sample_state();old=json.loads(row['data']);migrated=migrate_sample_state(old,seed)
+  db.execute('UPDATE lifecycle_state SET revision=revision+1,data=? WHERE id=1',(json.dumps(migrated,ensure_ascii=False,allow_nan=False),))
  if not db.execute("SELECT 1 FROM lifecycle_meta WHERE key='shopping-migrated-v1'").fetchone():
   s=json.loads(db.execute('SELECT data FROM lifecycle_state WHERE id=1').fetchone()['data']);known={o['id'] for o in s['orders']};campaigns={c['id']:c for c in s['campaigns']};changed=False
   if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='shopping'").fetchone():

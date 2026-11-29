@@ -1,15 +1,16 @@
 {
-  "created_utc": "2026-10-16T13:36:49.849526+00:00",
+  "created_utc": "2026-11-19T06:22:23.938626+00:00",
   "python_seed": 42,
   "versions": {
     "pandas": "2.3.3",
-    "numpy": "2.4.6",
+    "numpy": "2.5.5",
     "sklearn": "1.9.1"
   },
   "research_only": true,
+  "cleaned_inputs": true,
   "results": {
     "retail": {
-      "trained_utc": "2026-10-16T13:35:00.164870+00:00",
+      "trained_utc": "2026-11-19T06:21:48.157208+00:00",
       "task": "retail_next7",
       "target": "next7",
       "features": [
@@ -24,6 +25,7 @@
         "product_id"
       ],
       "source_domain_only": true,
+      "cleaned_inputs": true,
       "notes": [
         "UCI recorded gross sales for next 7 days; NOT campaign final quantities or unconstrained demand.",
         "Top product cohort selected on training period only. Same products may occur in future test periods.",
@@ -82,10 +84,10 @@
         }
       },
       "test_beats_baseline": true,
-      "artifact_sha256": "c230b101a2823d8a5da607eae7046337ac79146160e19ef04f088b9ab7083b18"
+      "artifact_sha256": "81e67da2d774becef04f42b3d2cfb32eef0ddfecf745a0f72075b7aa6db29a26"
     },
     "vt": {
-      "trained_utc": "2026-10-16T13:36:34.663449+00:00",
+      "trained_utc": "2026-11-19T06:22:15.343557+00:00",
       "task": "vt_campaign_success",
       "target": "success",
       "features": [
@@ -99,6 +101,7 @@
         "currency"
       ],
       "source_domain_only": true,
+      "cleaned_inputs": true,
       "notes": [
         "Predicts Kickstarter funding success, NOT PREORA MOQ success.",
         "Snapshots at day 7/14/21 use historical observations strictly before forecast time.",
@@ -164,10 +167,10 @@
         }
       },
       "test_beats_baseline": true,
-      "artifact_sha256": "6c99ae15f9e625a50c684cedf886267f240b42d9a90914dad159303f9ebf5387"
+      "artifact_sha256": "16d0b05391a385b4e0eebfd1e6828db8989be2ba6a7b4e55db335244b09629dd"
     },
     "webrobots": {
-      "trained_utc": "2026-10-16T13:36:48.125223+00:00",
+      "trained_utc": "2026-11-19T06:22:23.098844+00:00",
       "task": "webrobots_launch_success",
       "target": "success",
       "features": [
@@ -179,6 +182,7 @@
         "country"
       ],
       "source_domain_only": true,
+      "cleaned_inputs": true,
       "notes": [
         "Retrospective launch-metadata benchmark; not a daily-history forecast or PREORA MOQ model.",
         "No pledged/backers/percent_funded/spotlight/state_changed_at input. State is label only.",
@@ -243,9 +247,7 @@
         }
       },
       "test_beats_baseline": true,
-      "artifact_sha256": "081b5563e78ad774c87ac1a5fb2b01501111f22a7bdadc5495fe8b796a79648b"
+      "artifact_sha256": "df52ddeb89ca746323a7374ca44c29c6224ad635ba54b318f1f64c72deb4be89"
     }
-  },
-  "cleaned_inputs": true,
-  "input_manifest": "retraining_manifest.json"
+  }
 }

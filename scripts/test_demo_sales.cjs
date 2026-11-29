@@ -5,7 +5,10 @@ const source=fs.readFileSync('frontend/src/DemoStore.tsx','utf8');const fixture=
 const anchor=base.campaigns.find(c=>c.salesSimulation).salesSimulation.anchorDate;
 const plus=n=>new Date(Date.parse(anchor+'T00:00:00Z')+n*86400000).toISOString().slice(0,10);
 const total=c=>(c.dailyObservations||[]).reduce((n,r)=>n+r.quantity,0);
-for(const c of base.campaigns){if(c.currentOrders>0)assert.equal(total(c),c.currentOrders,c.id);if(c.salesSimulation&&c.status==='Đang hoạt động'){assert.equal(c.dailyObservations.length,(Date.parse(anchor)-Date.parse(c.startDate))/86400000+1);assert(c.dailyObservations.some(r=>r.quantity>0));}}
+const active=base.campaigns.filter(c=>c.status==='Đang hoạt động');
+assert.equal(active.length,300);
+assert(active.every(c=>c.endDate==='2027-06-30'),'all 300 active campaigns should end on June 30, 2027');
+for(const c of base.campaigns){if(c.currentOrders>0)assert.equal(total(c),c.currentOrders,c.id);if(c.salesSimulation&&c.status==='Đang hoạt động'){assert.equal(c.dailyObservations.length,(Date.parse(anchor)-Date.parse(c.startDate))/86400000+1);assert(c.dailyObservations.every(r=>r.quantity>=10),c.id);}}
 assert.equal(base.campaigns.find(c=>c.id==='CD-2408').currentOrders,184);
 const grown=sim.advanceDemoSales(base,plus(1));assert(grown.orders.length>base.orders.length);assert.equal(new Set(grown.orders.map(o=>o.id)).size,grown.orders.length);
 assert.strictEqual(sim.advanceDemoSales(grown,plus(1)),grown);
@@ -18,9 +21,9 @@ const far=sim.advanceDemoSales(base,plus(60));for(const o of far.orders.filter(o
 assert.deepEqual(sim.advanceDemoSales({...base,campaigns:base.campaigns.map(c=>({...c,salesSimulation:undefined}))},plus(1)).orders,base.orders);
 // Migration preserves purchases/custom products/campaigns while replacing only seed data.
 const migrateText=source.slice(source.indexOf('function migrateState('),source.indexOf('\nfunction reconcileLifecycle'));
-const m={};new Function('exports','initialState','addOrdersToHistory','seedDailyHistory',compile(migrateText+'\nexport {migrateState};'))(m,base,sim.addOrdersToHistory,sim.seedDailyHistory);
-const old=structuredClone(base);old.sampleRevision=8;const user={...base.orders.find(o=>o.campaignId==='CD-2408'),id:'PR-USER-PRESERVE',quantity:2,total:2*base.campaigns[0].price,createdAt:anchor+'T09:00:00.000Z'};old.orders.push(user);old.payments.push({id:'PAY-USER-PRESERVE',orderId:user.id,amount:user.total,status:user.paymentStatus});old.products.push({...base.products[0],id:99999,name:'User custom product'});old.campaigns.push({...base.campaigns[0],id:'CUSTOM-KEEP',productId:99999,salesSimulation:undefined});
-const migrated=m.migrateState(old);assert(migrated.orders.some(o=>o.id===user.id));assert(migrated.products.some(p=>p.id===99999));assert(migrated.campaigns.some(c=>c.id==='CUSTOM-KEEP'));const c=migrated.campaigns.find(c=>c.id==='CD-2408');assert.equal(c.currentOrders,186);assert.equal(total(c),186);assert(sim.advanceDemoSales(migrated,plus(1)).orders.some(o=>o.id===user.id));
+const m={};new Function('exports','initialState','addOrdersToHistory','seedDailyHistory','DAY',compile(migrateText+'\nexport {migrateState};'))(m,base,sim.addOrdersToHistory,sim.seedDailyHistory,86400000);
+const old=structuredClone(base);old.sampleRevision=11;const user={...base.orders.find(o=>o.campaignId==='CD-2408'),id:'PR-USER-PRESERVE',quantity:2,total:2*base.campaigns[0].price,createdAt:anchor+'T09:00:00.000Z'};old.orders.push(user);old.payments.push({id:'PAY-USER-PRESERVE',orderId:user.id,amount:user.total,status:user.paymentStatus});old.products.push({...base.products[0],id:99999,name:'User custom product'});old.campaigns.push({...base.campaigns[0],id:'CUSTOM-KEEP',productId:99999,salesSimulation:undefined});
+const migrated=m.migrateState(old);assert(migrated.orders.some(o=>o.id===user.id));assert(migrated.products.some(p=>p.id===99999));assert(migrated.campaigns.some(c=>c.id==='CUSTOM-KEEP'));assert(migrated.campaigns.filter(c=>c.status==='Đang hoạt động').every(c=>c.endDate==='2027-06-30'));const c=migrated.campaigns.find(c=>c.id==='CD-2408');assert.equal(c.currentOrders,186);assert.equal(total(c),186);assert(sim.advanceDemoSales(migrated,plus(1)).orders.some(o=>o.id===user.id));
 console.log('PASS: dense exact-total history; deterministic daily growth; reload idempotence; pause/resume; rollback synthetic future; dates/end limits; order/payment reconciliation; migration preserves user records.');
 console.log(JSON.stringify({revision:base.sampleRevision,seedOrders:base.orders.length,afterOneDay:grown.orders.length,afterEnd:far.orders.length,seedChars:JSON.stringify(base).length,afterEndChars:JSON.stringify(far).length,auroraBefore:184,auroraAfter:grown.campaigns.find(c=>c.id==='CD-2408').currentOrders}));
 
@@ -29,7 +32,8 @@ const business={};new Function('exports',compile(fs.readFileSync('frontend/src/s
 const life={};const lifeText=source.slice(source.indexOf('function reconcileLifecycle('),source.indexOf('\nfunction mergeAccount'));
 new Function('exports','isoDay','getEffectiveNow','advanceDemoSales','evaluateCampaignOutcome',compile(lifeText+'\nexport {reconcileLifecycle};'))(life,date=>date.toISOString().slice(0,10),state=>new Date(state.demoNow||anchor+'T12:00:00Z'),sim.advanceDemoSales,business.evaluateCampaignOutcome);
 const before=structuredClone(base);before.campaigns.find(c=>c.id==='CD-2408').moq=1000000;
-const closed=life.reconcileLifecycle({...before,demoNow:plus(60)+'T12:00:00Z'});
+const closeDate=new Date(Math.max(...before.campaigns.map(c=>Date.parse(c.endDate)||0))+86400000).toISOString().slice(0,10);
+const closed=life.reconcileLifecycle({...before,demoNow:closeDate+'T12:00:00Z'});
 assert(!closed.campaigns.some(c=>c.salesSimulation&&['Đang hoạt động','Đã lên lịch'].includes(c.status)),'scheduled campaign not closed on a long jump');
 assert.equal(closed.campaigns.find(c=>c.id==='CD-2408').status,'Không đạt MOQ');
 const back=life.reconcileLifecycle({...closed,demoNow:anchor+'T12:00:00Z'});
@@ -44,8 +48,8 @@ assert.strictEqual(storage.decodeStoredDemoState(data),data);console.log('PASS l
 
 }
 
-const older=structuredClone(old);older.orders.find(o=>o.id===user.id).createdAt=new Date(Date.parse(base.campaigns[0].startDate)-86400000).toISOString();
-const prior=m.migrateState(older);const priorCampaign=prior.campaigns.find(c=>c.id==='CD-2408');assert.equal(total(priorCampaign),priorCampaign.currentOrders);assert(priorCampaign.startDate<=older.orders.find(o=>o.id===user.id).createdAt.slice(0,10));
-const protectedState=structuredClone(base);protectedState.sampleRevision=8;const protectedCampaign=protectedState.campaigns.find(c=>c.id==='CD-2408');protectedCampaign.status='Thành công';protectedCampaign.moq=100;protectedState.productionRequests.push({id:'MFG-USER-KEEP',campaignId:protectedCampaign.id,sellerId:protectedCampaign.sellerId,partnerId:'partner-demo',quantity:184,status:'Đang sản xuất',progress:10,estimatedCompletion:plus(20),updatedAt:anchor+'T12:00:00Z'});
+const older=structuredClone(old);older.orders.find(o=>o.id===user.id).createdAt=new Date(Date.parse(base.campaigns[0].startDate)-35*86400000).toISOString();
+const prior=m.migrateState(older);const priorCampaign=prior.campaigns.find(c=>c.id==='CD-2408');assert.equal(total(priorCampaign),priorCampaign.currentOrders);assert(priorCampaign.dailyObservations.every(r=>r.quantity>=10));assert.equal(prior.orders.filter(o=>o.campaignId==='CD-2408').reduce((n,o)=>n+o.quantity,0),priorCampaign.currentOrders);assert(priorCampaign.startDate<=older.orders.find(o=>o.id===user.id).createdAt.slice(0,10));
+const protectedState=structuredClone(base);protectedState.sampleRevision=12;const protectedCampaign=protectedState.campaigns.find(c=>c.id==='CD-2408');protectedCampaign.status='Thành công';protectedCampaign.moq=100;protectedState.productionRequests.push({id:'MFG-USER-KEEP',campaignId:protectedCampaign.id,sellerId:protectedCampaign.sellerId,partnerId:'partner-demo',quantity:184,status:'Đang sản xuất',progress:10,estimatedCompletion:plus(20),updatedAt:anchor+'T12:00:00Z'});
 const protectedMigration=m.migrateState(protectedState);assert.deepEqual(protectedMigration.campaigns.find(c=>c.id===protectedCampaign.id),protectedCampaign);assert.deepEqual(protectedMigration.orders.filter(o=>o.campaignId===protectedCampaign.id),protectedState.orders.filter(o=>o.campaignId===protectedCampaign.id));assert(protectedMigration.productionRequests.some(r=>r.id==='MFG-USER-KEEP'));
 console.log('PASS migration: old purchase dates remain in campaign history; user production workflows retain snapshots and linked orders.');
