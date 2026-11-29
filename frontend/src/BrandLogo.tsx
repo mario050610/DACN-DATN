@@ -1,4 +1,5 @@
 import { useId } from "react"
+import BrandWordmark from "./BrandWordmark"
 
 export function PreoraIcon({
   size = 64,
@@ -104,8 +105,8 @@ export default function BrandLogo({ light = false }: { light?: boolean }) {
   return (
     <span className="brand-lockup">
       <PreoraIcon size={40} />
-      <span className={`brand-wordmark${light ? " brand-wordmark-light" : ""}`}>
-        PRE<span>ORA</span>
+      <span role="img" aria-label="PREORA" className={`brand-wordmark${light ? " brand-wordmark-light" : ""}`}>
+        <BrandWordmark />
       </span>
     </span>
   )
