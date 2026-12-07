@@ -56,7 +56,7 @@ export default function AdminAITraining({ scope = 'admin' }: { scope?: 'admin' |
   const api = useCallback(<T,>(path = '', payload?: unknown) => trainingApi<T>(path,payload,scope),[scope]);
   const { state } = useDemoStore();
   const { preferences } = usePersonalization();
-  const currentDate = getEffectiveNow(state).toISOString().slice(0, 10);
+  const currentDate = new Date(getEffectiveNow(state).getTime() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10);
   const campaigns = useMemo(() => state.campaigns.filter(campaign => (scope === 'admin' || campaign.sellerId === state.session?.userId) && campaign.status === 'Đang hoạt động' && campaign.startDate <= currentDate && campaign.endDate > currentDate && getRemainingDays(campaign, state) > 0), [state, currentDate, scope]);
   const [campaignId, setCampaignId] = useState('');
   const campaign = campaigns.find(item => item.id === campaignId) || campaigns[0];

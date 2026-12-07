@@ -158,10 +158,38 @@ def order_status(s,cid,status,payment=None):
  for p in s['payments']:
   o=byid.get(p['orderId'])
   if o:p['status']=o['paymentStatus']
+def fill_demo_daily_history(s, campaign, through):
+ if campaign.get('dataOrigin')!='demo' or campaign['status']!='Đang hoạt động':
+  return False
+ first=date.fromisoformat(campaign['startDate'])
+ last=date.fromisoformat(min(through,campaign['endDate']))
+ observations={row['date']:row['quantity'] for row in campaign.get('dailyObservations',[])}
+ added=0
+ for offset in range((last-first).days+1):
+  day=(first+timedelta(days=offset)).isoformat()
+  if observations.get(day,0)>0:
+   continue
+  quantity=10+(history_hash(campaign['id'])+first.toordinal()+offset)%16
+  template={'campaignId':campaign['id'],'productId':campaign['productId'],'sellerId':campaign['sellerId'],
+   'variant':'Phiên bản mẫu','orderStatus':'Chờ kết quả chiến dịch','paymentStatus':'Đã thanh toán',
+   'dataOrigin':'demo'}
+  orders=history_gap_orders(campaign,template,day,quantity)
+  s['orders'].extend(orders)
+  s['payments'].extend({'id':'PAY-'+o['id'],'orderId':o['id'],'amount':o['total'],'status':o['paymentStatus']} for o in orders)
+  observations[day]=quantity
+  added+=quantity
+ if not added:
+  return False
+ campaign['dailyObservations']=[{'date':day,'quantity':quantity} for day,quantity in sorted(observations.items())]
+ campaign['currentOrders']+=added
+ return True
+
 def settle(db,s):
  changed=False
+ current_day=today()
  for c in s['campaigns']:
-  if c['status'] in ('Đang hoạt động','Đã lên lịch') and c['endDate'] and c['endDate']<today():
+  changed=fill_demo_daily_history(s,c,current_day) or changed
+  if c['status'] in ('Đang hoạt động','Đã lên lịch') and c['endDate'] and c['endDate']<current_day:
    c['finalDemand']=c['currentOrders'];c['finalizedAt']=now();c['status']='Thành công' if c['currentOrders']>=c['moq'] else 'Không đạt MOQ';c.setdefault('events',[]).append({'status':c['status'],'at':now()});changed=True
    if c['status']=='Không đạt MOQ':order_status(s,c['id'],'Đang hoàn tiền','Đang hoàn tiền')
    announce(db,s,c,'Kết quả chiến dịch: '+c['status'])
