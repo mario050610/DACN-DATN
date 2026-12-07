@@ -482,7 +482,59 @@ export function DemoStoreProvider({ children }: { children: React.ReactNode }) {
   const identity=state.session?.userId||'guest';serverIdentity.current=identity;
   const applyServer=useCallback((data:LifecycleState)=>{if(!data.state||data.revision<serverRevision.current)return;serverRevision.current=data.revision;rawSetState(old=>({...old,...data.state!,session:old.session,users:[...data.state!.users.filter(u=>u.id!==old.session?.userId),...old.users.filter(u=>u.id===old.session?.userId)]}));setServerReady(true);},[]);
   const refreshLifecycle=useCallback(async()=>{const owner=serverIdentity.current;const d=await lifecycle<LifecycleState>('/state');if(owner===serverIdentity.current)applyServer(d);},[applyServer]);
-  useEffect(()=>{if(authLoading)return;try{if(!localStorage.getItem("preora-before-backend-v1")){const old=localStorage.getItem(STORAGE_KEY);if(old)localStorage.setItem("preora-before-backend-v1",old);}}catch{}let active=true;serverRevision.current=0;setServerReady(false);const owner=identity;const poll=async()=>{try{const d=await lifecycle<LifecycleState>('/state?since='+serverRevision.current);if(active&&owner===serverIdentity.current){if(d.state)applyServer(d);}}catch{if(active)setPersistenceError('Chưa kết nối dữ liệu nghiệp vụ backend. Các thay đổi nghiệp vụ cần backend hoạt động.');}};void poll();const t=setInterval(poll,10000);return()=>{active=false;clearInterval(t);};},[identity,authLoading,applyServer]);
+  useEffect(() => {
+    if (authLoading) return;
+    try {
+      if (!localStorage.getItem("preora-before-backend-v1")) {
+        const old = localStorage.getItem(STORAGE_KEY);
+        if (old) localStorage.setItem("preora-before-backend-v1", old);
+      }
+    } catch {}
+    let active = true;
+    serverRevision.current = 0;
+    setServerReady(false);
+    const connectionError = 'Chưa kết nối dữ liệu nghiệp vụ backend. Các thay đổi nghiệp vụ cần backend hoạt động.';
+    let timer: ReturnType<typeof setTimeout>;
+    let polling = false;
+    let failures = 0;
+    const poll = async () => {
+      if (polling) return;
+      clearTimeout(timer);
+      polling = true;
+      const revision = serverRevision.current;
+      try {
+        const data = await lifecycle<LifecycleState>('/state?since=' + revision);
+        if (!active || identity !== serverIdentity.current) return;
+        if (data.state) {
+          applyServer(data);
+        } else if (!data.unchanged || data.revision !== revision) {
+          throw new Error(connectionError);
+        }
+        failures = 0;
+        setPersistenceError(error => error === connectionError ? '' : error);
+      } catch {
+        failures++;
+        if (failures > 1 && active && identity === serverIdentity.current) {
+          setPersistenceError(connectionError);
+        }
+      } finally {
+        polling = false;
+        if (active) timer = setTimeout(poll, failures ? Math.min(1000 * 2 ** (failures - 1), 8000) : 4000);
+      }
+    };
+    const syncWhenVisible = () => {
+      if (document.visibilityState === 'visible') void poll();
+    };
+    void poll();
+    window.addEventListener('online', syncWhenVisible);
+    document.addEventListener('visibilitychange', syncWhenVisible);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+      window.removeEventListener('online', syncWhenVisible);
+      document.removeEventListener('visibilitychange', syncWhenVisible);
+    };
+  }, [identity, authLoading, applyServer]);
   const runLifecycle=useCallback(async(action:string,payload:Record<string,unknown>)=>{
     if(!serverRevision.current)throw new Error('Đang kết nối dữ liệu. Vui lòng thử lại.');
     setServerBusy(true);const owner=serverIdentity.current;
