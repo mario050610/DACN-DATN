@@ -2,8 +2,12 @@
 import os
 from pathlib import Path
 
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.staticfiles import StaticFiles
 from app.main import app
+
+
+app.add_middleware(GZipMiddleware, minimum_size=2048, compresslevel=4)
 
 
 def attach_frontend(application, directory):

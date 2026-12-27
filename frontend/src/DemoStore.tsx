@@ -498,7 +498,7 @@ export function DemoStoreProvider({ children }: { children: React.ReactNode }) {
     let polling = false;
     let failures = 0;
     const poll = async () => {
-      if (polling) return;
+      if (polling || document.hidden) return;
       clearTimeout(timer);
       polling = true;
       const revision = serverRevision.current;
@@ -506,6 +506,7 @@ export function DemoStoreProvider({ children }: { children: React.ReactNode }) {
         const data = await lifecycle<LifecycleState>('/state?since=' + revision);
         if (!active || identity !== serverIdentity.current) return;
         if (data.state) {
+          if (data.revision < revision && serverRevision.current === revision) serverRevision.current = 0;
           applyServer(data);
         } else if (!data.unchanged || data.revision !== revision) {
           throw new Error(connectionError);

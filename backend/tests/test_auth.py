@@ -118,3 +118,15 @@ def test_totp_rfc6238_vectors():
     assert auth.totp(secret,59//30,8)=='94287082'
     assert auth.totp(secret,1111111109//30,8)=='07081804'
     assert auth.totp(secret,20000000000//30,8)=='65353130'
+
+def test_rolling_demo_session(client, monkeypatch):
+    monkeypatch.setenv('DEMO_ROLLING_SESSION','1')
+    register(client)
+    assert 'set-cookie' not in client.get('/api/auth/me').headers
+    result = client.post('/api/auth/login',json={'email':'customer@preora.demo','password':'Demo123!'})
+    assert 'Max-Age=31536000' in result.headers['set-cookie']
+    assert 'Max-Age=31536000' in client.get('/api/auth/me').headers['set-cookie']
+    token = client.cookies.get(auth.COOKIE)
+    client.post('/api/auth/logout')
+    client.cookies.set(auth.COOKIE,token)
+    assert client.get('/api/auth/me').status_code == 401

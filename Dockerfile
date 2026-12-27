@@ -11,7 +11,7 @@ WORKDIR /app
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 \
     AUTH_DATABASE_PATH=/var/data/accounts.sqlite3 \
     TRAINING_JOBS_DIR=/var/data/ai-training \
-    AUTH_COOKIE_SECURE=true \
+    DEMO_ROLLING_SESSION=1 AUTH_COOKIE_SECURE=true \
     OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
 # Use the worker's existing Linux virtualenv contract for both API and training.
 RUN python -m venv /app/ai-service/.venv

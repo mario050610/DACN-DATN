@@ -5,6 +5,7 @@ export async function lifecycle<T = any>(path: string, body?: unknown): Promise<
   const r = await fetch('/api/lifecycle' + path, {
     credentials: 'same-origin',
     cache: 'no-store',
+    signal: body === undefined ? AbortSignal.timeout(20000) : undefined,
     method: body === undefined ? 'GET' : 'POST',
     headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),

@@ -109,11 +109,21 @@ def current_user(db, request):
     if not row: raise HTTPException(401,'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.')
     return row
 
+def session_ttl(user):
+    demo_ids = {'customer-demo', 'seller-aurora', 'seller-auralis', 'admin-demo', 'partner-demo'}
+    if os.getenv('DEMO_ROLLING_SESSION') == '1' and user['id'] in demo_ids:
+        return 365 * 86400
+    return 43200
+
+def set_session_cookie(response, token, ttl):
+    response.set_cookie(COOKIE,token,httponly=True,samesite='strict',secure=os.getenv('AUTH_COOKIE_SECURE','false').lower()=='true',max_age=ttl,path='/api')
+
 def issue_session(db,response,user):
+    ttl = session_ttl(user)
     token=secrets.token_urlsafe(32)
     db.execute('DELETE FROM sessions WHERE expires<?',(time.time(),))
-    db.execute('INSERT INTO sessions VALUES(?,?,?)',(digest(token),user['id'],time.time()+43200))
-    response.set_cookie(COOKIE,token,httponly=True,samesite='strict',secure=os.getenv('AUTH_COOKIE_SECURE','false').lower()=='true',max_age=43200,path='/api')
+    db.execute('INSERT INTO sessions VALUES(?,?,?)',(digest(token),user['id'],time.time()+ttl))
+    set_session_cookie(response, token, ttl)
     response.headers['Cache-Control']='no-store'
     return {'user':user_info(user)}
 
@@ -213,7 +223,14 @@ def verify(payload:Verify,response:Response):
 @router.get('/me')
 def me(request:Request,response:Response):
     response.headers['Cache-Control']='no-store'
-    with database() as db:return {'user':user_info(current_user(db,request))}
+    with database() as db:
+        user = current_user(db, request)
+        ttl = session_ttl(user)
+        if ttl > 43200:
+            token = request.cookies[COOKIE]
+            db.execute('UPDATE sessions SET expires=? WHERE token=?', (time.time()+ttl, digest(token)))
+            set_session_cookie(response, token, ttl)
+        return {'user': user_info(user)}
 
 @router.post('/logout', dependencies=[Depends(origin_guard)])
 def logout(request:Request,response:Response):

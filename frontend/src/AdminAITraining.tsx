@@ -20,7 +20,7 @@ const field = 'mt-2 min-w-0 w-full rounded-xl border border-slate-200 bg-white p
 const statusLabels: Record<Job['status'], string> = { queued: 'Đang chờ', running: 'Đang huấn luyện', succeeded: 'Hoàn tất', failed: 'Thất bại' };
 
 async function trainingApi<T>(path = '', payload?: unknown, scope: 'admin' | 'seller' = 'admin'): Promise<T> {
-  const response = await fetch(`/api/${scope}/ai-training${path}`, { method: payload === undefined ? 'GET' : 'POST', signal: AbortSignal.timeout(12000), credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: payload === undefined ? undefined : JSON.stringify(payload) });
+  const response = await fetch(`/api/${scope}/ai-training${path}`, { method: payload === undefined ? 'GET' : 'POST', signal: AbortSignal.timeout(45000), credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: payload === undefined ? undefined : JSON.stringify(payload) });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(typeof data.detail === 'string' ? data.detail : Array.isArray(data.detail) ? data.detail.map((item: { msg?: string }) => item.msg || '').join('; ') : 'Không kết nối được dịch vụ huấn luyện.');
   return data as T;
