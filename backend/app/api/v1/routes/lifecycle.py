@@ -48,7 +48,7 @@ def viewer(db,request):
  try:return current_user(db,request)
  except HTTPException:return {'id':'','role':'customer'}
 def result(db,s,u):
- u=dict(u);_,rev=core.load(db);scoped=core.scoped(s,u);users={v['id']:v for v in scoped['users']}
+ u=dict(u);rev=db.execute('SELECT revision FROM lifecycle_state WHERE id=1').fetchone()[0];scoped=core.scoped(s,u);users={v['id']:v for v in scoped['users']}
  for row in db.execute('SELECT id,name,role FROM accounts'):
   users[row['id']]={**dict(row),'email':u.get('email','') if row['id']==u['id'] else '', 'notificationEmail':False}
  from .verification import init as legal_init,read as legal_read
@@ -60,9 +60,18 @@ def result(db,s,u):
 def state(request:Request,response:Response,since:int=0):
  response.headers['Cache-Control']='no-store'
  with database() as db:
-  core.initialize(db);db.commit();db.execute('BEGIN IMMEDIATE');s,rev=core.load(db);core.settle(db,s);_,rev=core.load(db)
+  # Only skip settlement for the same committed revision, seed and business day.
+  stamp = f"{core.today()}:{(core.ROOT / 'database/seeds/sample_data.json').stat().st_mtime_ns}:"
+  if since > 0 and db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='lifecycle_meta'").fetchone():
+   if db.execute("SELECT 1 FROM lifecycle_meta m JOIN lifecycle_state s ON s.id=1 WHERE m.key='settled-v1' AND m.value=? AND s.revision=?", (stamp+str(since),since)).fetchone():
+    return {'revision':since,'unchanged':True}
+  s,rev=core.load(db)
+  core.settle(db,s)
+  rev=db.execute('SELECT revision FROM lifecycle_state WHERE id=1').fetchone()[0]
+  db.execute("INSERT OR REPLACE INTO lifecycle_meta(key,value) VALUES('settled-v1',?)",(stamp+str(rev),))
   if rev==since:return {'revision':rev,'unchanged':True}
-  return JSONResponse(result(db,s,viewer(db,request)),headers={'Cache-Control':'no-store'})
+  data=result(db,s,viewer(db,request))
+ return JSONResponse(data,headers={'Cache-Control':'no-store'})
 
 @router.post('/commands')
 def command(body:Command,request:Request):

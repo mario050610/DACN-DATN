@@ -112,3 +112,23 @@ def test_ai_evaluation_waits_for_actual_outcome(client):
  cid=fixture(client);job=jobs.create({'campaignId':cid,'ownerId':'seller-aurora','currentDate':str(date.today()-timedelta(days=3)),'startDate':str(date.today()-timedelta(days=10)),'endDate':str(date.today()-timedelta(days=1)),'currentOrders':1});jobs.update(job,status='succeeded',result={'predictedFinalDemand':3,'modelVersion':'fixture','provenance':{'synthetic':False}})
  data=client.get('/api/lifecycle/evaluation').json();assert data['metrics']['count']==1 and data['metrics']['mae']==1 and data['predictions'][0]['actual']==2
  login(client,'customer');assert client.get('/api/lifecycle/evaluation').status_code==403
+
+def test_poll_rechecks_new_day_and_revision(client,monkeypatch):
+ url='/api/lifecycle/state'
+ rev=client.get(url).json()['revision']
+ calls=[]
+ original=core.settle
+ def tracked(db,state):
+  calls.append(1)
+  return original(db,state)
+ monkeypatch.setattr(core,'settle',tracked)
+ assert client.get(url,params={'since':rev}).json()=={'revision':rev,'unchanged':True}
+ assert not calls
+ tomorrow=str(date.fromisoformat(core.today())+timedelta(days=1))
+ monkeypatch.setattr(core,'today',lambda:tomorrow)
+ client.get(url,params={'since':rev}).raise_for_status()
+ assert len(calls)==1
+ with database() as db:
+  db.execute('UPDATE lifecycle_state SET revision=revision+1 WHERE id=1')
+ assert 'state' in client.get(url,params={'since':rev}).json()
+ assert len(calls)==2
