@@ -278,7 +278,7 @@ const initialState: DemoState = (() => {
 })();
 
 type StoreValue = {
-  serverReady:boolean;
+  syncDelayed:boolean; serverReady:boolean;
   serverBusy:boolean;
   runLifecycle:(action:string,payload:Record<string,unknown>)=>Promise<any>;
   refreshLifecycle:()=>Promise<void>;
@@ -445,6 +445,7 @@ export function DemoStoreProvider({ children }: { children: React.ReactNode }) {
   const [authLoading, setAuthLoading] = useState(true);
   const [persistenceError,setPersistenceError]=useState("");
   const serverRevision=useRef(0),serverIdentity=useRef('');
+  const [syncDelayed,setSyncDelayed]=useState(false);
   const [serverReady,setServerReady]=useState(false),[serverBusy,setServerBusy]=useState(false);
   useEffect(() => {
     let active = true;
@@ -493,14 +494,26 @@ export function DemoStoreProvider({ children }: { children: React.ReactNode }) {
     let active = true;
     serverRevision.current = 0;
     setServerReady(false);
-    const connectionError = 'Chưa kết nối dữ liệu nghiệp vụ backend. Các thay đổi nghiệp vụ cần backend hoạt động.';
+    setSyncDelayed(false);
+    let warning: number | undefined;
+    const waitForSync = () => {
+      if (warning !== undefined) return;
+      warning = window.setTimeout(() => {
+        if (active && identity === serverIdentity.current) setSyncDelayed(true);
+      }, 12000);
+    };
+    const connected = () => {
+      window.clearTimeout(warning);
+      warning = undefined;
+      setSyncDelayed(false);
+    };
     let timer: ReturnType<typeof setTimeout>;
     let polling = false;
     let failures = 0;
     const poll = async () => {
       if (polling || document.hidden) return;
       clearTimeout(timer);
-      polling = true;
+      polling = true; waitForSync();
       const revision = serverRevision.current;
       try {
         const data = await lifecycle<LifecycleState>('/state?since=' + revision);
@@ -509,15 +522,13 @@ export function DemoStoreProvider({ children }: { children: React.ReactNode }) {
           if (data.revision < revision && serverRevision.current === revision) serverRevision.current = 0;
           applyServer(data);
         } else if (!data.unchanged || data.revision !== revision) {
-          throw new Error(connectionError);
+          throw new Error('Invalid lifecycle response');
         }
         failures = 0;
-        setPersistenceError(error => error === connectionError ? '' : error);
-      } catch {
+        connected();
+      } catch (error) {
         failures++;
-        if (failures > 1 && active && identity === serverIdentity.current) {
-          setPersistenceError(connectionError);
-        }
+        if (error instanceof LifecycleError && error.status === 429) failures = Math.max(4, failures);
       } finally {
         polling = false;
         if (active) timer = setTimeout(poll, failures ? Math.min(1000 * 2 ** (failures - 1), 8000) : 4000);
@@ -532,7 +543,7 @@ export function DemoStoreProvider({ children }: { children: React.ReactNode }) {
     return () => {
       active = false;
       clearTimeout(timer);
-      window.removeEventListener('online', syncWhenVisible);
+      window.clearTimeout(warning); window.removeEventListener('online', syncWhenVisible);
       document.removeEventListener('visibilitychange', syncWhenVisible);
     };
   }, [identity, authLoading, applyServer]);
@@ -553,7 +564,7 @@ export function DemoStoreProvider({ children }: { children: React.ReactNode }) {
   },[applyServer,refreshLifecycle]);
   const remote=(action:string,payload:Record<string,unknown>)=>{void runLifecycle(action,payload).catch(e=>setPersistenceError(e.message));};
   const value = useMemo<StoreValue>(() => ({
-    state,serverReady,serverBusy,runLifecycle,refreshLifecycle,
+    state,syncDelayed,serverReady,serverBusy,runLifecycle,refreshLifecycle,
     async setSession(_role, _userId) {
       await authApi("logout", {});
       setState((current) => ({ ...current, session: null }));
@@ -636,9 +647,9 @@ export function DemoStoreProvider({ children }: { children: React.ReactNode }) {
       localStorage.removeItem(LEGACY_KEY);
       setState(initialState);
     },
-  }), [state, authLoading, persistenceError,serverReady,serverBusy,runLifecycle,refreshLifecycle]);
+  }), [state, authLoading, persistenceError,syncDelayed,serverReady,serverBusy,runLifecycle,refreshLifecycle]);
 
-  return <DemoContext.Provider value={value}>{children}{persistenceError&&<div role="alert" className="fixed bottom-4 left-4 right-4 z-50 mx-auto max-w-xl rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">{persistenceError}<button aria-label="Đóng lỗi đồng bộ" onClick={()=>setPersistenceError("")} className="float-right ml-3">×</button></div>}</DemoContext.Provider>;
+  return <DemoContext.Provider value={value}>{children}{syncDelayed && !persistenceError && <div role="status" className="fixed bottom-3 right-3 z-40 max-w-[90vw] rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-700 shadow-sm dark:bg-slate-900 dark:text-slate-200">{serverReady ? "Đang kết nối lại · Dữ liệu có thể chưa cập nhật" : "Đang tải dữ liệu · Chưa thể lưu thay đổi"}</div>}{persistenceError&&<div role="alert" className="fixed bottom-4 left-4 right-4 z-50 mx-auto max-w-xl rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">{persistenceError}<button aria-label="Đóng lỗi đồng bộ" onClick={()=>setPersistenceError("")} className="float-right ml-3">×</button></div>}</DemoContext.Provider>;
 }
 
 export function useDemoStore() {
