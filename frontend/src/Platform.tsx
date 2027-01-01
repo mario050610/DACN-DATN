@@ -132,10 +132,11 @@ function Logo({ light = false, homePath = "" }: { light?: boolean; homePath?: st
 }
 
 function DemoClock() {
-  const { state, setDemoNow,serverReady } = useDemoStore();
+  const { state, setDemoNow,serverReady,syncDelayed } = useDemoStore();
   const effectiveDay = getEffectiveNow(state).toISOString().slice(0, 10);
   const [value, setValue] = useState(effectiveDay);
   useEffect(() => { setValue(effectiveDay); }, [effectiveDay]);
+  if((syncDelayed || !serverReady) && window.location.hostname.endsWith(".onrender.com")) return <span className="hidden text-xs text-slate-500 xl:block">{syncDelayed ? "Đang kết nối lại…" : "Đang đồng bộ…"}</span>;
   if(serverReady)return <span aria-label="Trạng thái đồng bộ dữ liệu" className="hidden rounded-xl border border-teal-200 bg-teal-50 px-3 py-2 text-xs text-teal-700 xl:block">Đồng bộ trực tuyến · {new Date().toLocaleDateString('vi-VN')}</span>;
   return <div className="hidden items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-1.5 xl:flex"><span className="text-[10px] font-bold uppercase tracking-wider text-amber-700">Đồng hồ mô phỏng</span><input aria-label="Ngày mô phỏng" type="date" value={value} onChange={(event) => setValue(event.target.value)} className="bg-transparent text-xs font-semibold text-slate-700 outline-none" /><button onClick={() => { try { setDemoNow(`${value}T12:00:00`); } catch (cause) { window.alert(cause instanceof Error ? cause.message : "Không đổi được ngày."); } }} className="text-xs font-bold text-teal-700">Áp dụng</button>{state.demoNow && <button onClick={() => { setDemoNow(null); setValue(new Date().toISOString().slice(0, 10)); }} className="text-xs font-bold text-rose-600">Về thời gian thật</button>}</div>;
 }
